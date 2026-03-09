@@ -44,5 +44,5 @@ def clean_zombies(base_dir="trajectories/eval_gpt_53"):
 if __name__ == "__main__":
     # 你可以把所有的模型测试目录都加进来清理一下
     #clean_zombies("trajectories/eval_gpt_53")
-    clean_zombies("trajectories/eval_claude_opus_4_6")
-    #clean_zombies("trajectories/eval_claude_sonnet_4_6")
+    # clean_zombies("trajectories/eval_claude_opus_4_6")
+    clean_zombies("trajectories/eval_claude_sonnet_4_6")
