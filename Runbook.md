@@ -26,9 +26,25 @@ cd SWE-agent
 pip install -e .
 ```
 
-## Run inference
+## Configure api-key
+Create a file with similar content as follows
+```ini
+# GitHub Token (去 github.com -> Settings -> Developer settings -> Personal access tokens 生成一个 Classic Token，不需要勾选特殊权限，默认即可)
+GITHUB_TOKEN="ghp_xxxxxxxxxx"
 
-### gpt-5.3-codex
+# Anthropic API Key (测试 Claude 4.6 用)
+ANTHROPIC_API_KEY="sk-ant-apixxxxxx"
+
+# OpenAI API Key (测试 GPT-5.3-codex 用)
+OPENAI_API_KEY="sk-proj-你的OpenAI密钥"
+
+# Google Gemini API Key (测试 Gemini 3.1 用)
+GEMINI_API_KEY="AIzaSy_你的Gemini密钥"
+```
+
+# Run inference
+
+## gpt-5.3-codex
 1. Run local proxy server
 ```shell
 python local_oci_server.py
@@ -37,27 +53,13 @@ python local_oci_server.py
 ```shell
 ./run_batch_openai.sh
 ```
-3. Merge inference
+
+## Claude-sonnet-4.6
 ```shell
-sweagent merge-preds trajectories/eval_gpt_53
+./run_batch_claude.sh claude-sonnet-4-6
 ```
 
-### Claude-sonnet-4.6
-1. Run SWE-agent with claude-sonnet-4.6, it will take a few hours
+## Claude-opus-4.6
 ```shell
-./run_batch_claude_sonnet.sh
-```
-2. Merge inference
-```shell
-sweagent merge-preds trajectories/eval_claude_sonnet_4_6
-```
-
-### Claude-opus-4.6
-1. Run SWE-agent with claude-opus-4.6, it will take a few hours
-```shell
-./run_batch_claude_opus.sh
-```
-2. Merge inference
-```shell
-sweagent merge-preds trajectories/eval_claude_opus_4_6
+./run_batch_claude_opus.sh claude-opus-4-6
 ```

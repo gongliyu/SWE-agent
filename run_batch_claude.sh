@@ -7,8 +7,17 @@
 #export ANTHROPIC_API_KEY="sk-ant-xxxxxxxxxxxx"
 export LITELLM_DROP_PARAMS="True"
 
+# 检查是否传入了模型名称参数 ($1 代表第一个参数)
+if [ -z "$1" ]; then
+    echo "❌ 错误: 请提供模型名称作为参数！"
+    echo "💡 用法: ./run_batch_claude.sh <model-name>"
+    echo "📝 示例: ./run_batch_claude.sh claude-sonnet-4-6"
+    echo "📝 示例: ./run_batch_claude.sh claude-opus-4-6"
+    exit 1
+fi
+
 # 切换你想测试的模型 (取消注释你要跑的那一个)
-MODEL_NAME="claude-sonnet-4-6"
+MODEL_NAME="$1"
 # MODEL_NAME="claude-opus-4-6"
 
 # ==========================================
@@ -76,4 +85,4 @@ while read -r instance_id; do
 
 done < mini_lite_instances.txt
 
-echo "🎉 $MODEL_NAME 的批量测试全部结束！"
+sweagent merge-preds "trajectories/$RUN_NAME"

@@ -44,4 +44,4 @@ echo "🎉 所有测试用例已处理完毕！"
 
 # 自动调用官方工具合并所有预测结果
 echo "📦 正在合并所有预测结果..."
-sweagent merge-preds "$OUTPUT_DIR"
+sweagent merge-preds "trajectories/$RUN_NAME"

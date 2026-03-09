@@ -1,3 +1,5 @@
+/*.json
+/logs/
 /trajectories/
 keys.yaml
 .swe-agent-human-history
