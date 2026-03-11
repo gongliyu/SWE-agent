@@ -1,48 +1,93 @@
 import os
-import shutil
-import glob
 import json
+import shutil
+import sys
 
 
-def clean_zombies(base_dir="trajectories/eval_gpt_53"):
+def clean_zombies(base_dir):
     if not os.path.exists(base_dir):
-        print(f"📁 目录 {base_dir} 不存在，无需清理。")
+        print(f"⚠️ 目录 {base_dir} 不存在，跳过清理。")
         return
 
-    zombie_count = 0
-    # 遍历所有的测试用例输出目录
-    for instance_dir in os.listdir(base_dir):
-        full_path = os.path.join(base_dir, instance_dir)
-        if not os.path.isdir(full_path):
-            continue
+    removed_count = 0
 
-        # 寻找该目录下的轨迹文件 (.traj)
-        traj_files = glob.glob(os.path.join(full_path, "*.traj"))
-        is_complete = False
+    # 获取该目录下所有的 instance 文件夹
+    try:
+        items = os.listdir(base_dir)
+    except Exception as e:
+        print(f"⚠️ 无法读取目录 {base_dir}: {e}")
+        return
 
-        if traj_files:
+    instance_dirs = [os.path.join(base_dir, d) for d in items if os.path.isdir(os.path.join(base_dir, d))]
+
+    for instance_dir in instance_dirs:
+        # 寻找 .traj 文件
+        traj_files = [f for f in os.listdir(instance_dir) if f.endswith(".traj")]
+
+        is_zombie = False
+        reason = ""
+
+        if len(traj_files) == 0:
+            is_zombie = True
+            reason = "缺少 .traj 轨迹文件 (断网或闪退未生成)"
+        else:
+            # 读取第一个找到的 traj 文件
+            traj_path = os.path.join(instance_dir, traj_files[0])
             try:
-                # SWE-agent 正常结束时，会在 traj 文件末尾写入包含 info 和 exit_status 的完整 JSON
-                with open(traj_files[0], 'r', encoding='utf-8') as f:
-                    content = f.read()
-                    # 只要包含这些正常或异常退出的标志，就说明 Agent 走完了正常的打分闭环
-                    valid_exits = ["exit_status", "submitted", "exit_format", "exit_error", "exit_cost"]
-                    if any(exit_flag in content for exit_flag in valid_exits):
-                        is_complete = True
+                with open(traj_path, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+
+                    info = data.get("info", {})
+                    exit_status = info.get("exit_status", "unknown")
+
+                    if exit_status in ["exit_error", "error"]:
+                        is_zombie = True
+                        reason = f"模型运行报错终止 (内部状态: {exit_status})"
+                    elif "exit_status" not in info:
+                        is_zombie = True
+                        reason = "轨迹文件异常 (缺少 exit_status 字段)"
+
+            except json.JSONDecodeError:
+                is_zombie = True
+                reason = "无法解析 .traj 文件 (JSON 文件已损坏)"
             except Exception as e:
-                pass  # 如果文件损坏读不出，也视为不完整
+                is_zombie = True
+                reason = f"读取文件时发生未知错误: {e}"
 
-        # 如果既没有 traj 文件，也没有正常退出的标志，这就是一个断网导致的僵尸目录！
-        if not is_complete:
-            print(f"🧹 发现残缺的僵尸目录 (硬崩溃导致): {instance_dir}，正在删除以备重试...")
-            shutil.rmtree(full_path)
-            zombie_count += 1
+        # 毫不留情地删除整个文件夹！
+        if is_zombie:
+            instance_name = os.path.basename(instance_dir)
+            print(f"🗑️ 发现失败实例，正在清理: {instance_name}")
+            print(f"   ↳ 原因: {reason}")
+            try:
+                shutil.rmtree(instance_dir)
+                removed_count += 1
+            except Exception as e:
+                print(f"   ❌ 删除失败: {e}")
 
-    print(f"✅ 僵尸清理完成！共清理了 {zombie_count} 个残缺用例，保留了正常的失败/成功用例。")
+    if removed_count > 0:
+        print(f"✅ [{base_dir}] 清理完成！共清除了 {removed_count} 个无效实例目录。\n")
+    else:
+        print(f"✨ [{base_dir}] 状态良好，没有发现报错或损坏的实例目录。\n")
 
 
 if __name__ == "__main__":
-    # 你可以把所有的模型测试目录都加进来清理一下
-    #clean_zombies("trajectories/eval_gpt_53")
-    # clean_zombies("trajectories/eval_claude_opus_4_6")
-    clean_zombies("trajectories/eval_claude_sonnet_4_6")
+    target_dirs = []
+
+    # 如果通过命令行传入了具体目录，就只清理该目录
+    if len(sys.argv) > 1:
+        target_dirs = [sys.argv[1]]
+    else:
+        # 默认遍历 trajectories 下面的所有运行批次
+        traj_root = "trajectories"
+        if os.path.exists(traj_root):
+            for d in os.listdir(traj_root):
+                full_path = os.path.join(traj_root, d)
+                if os.path.isdir(full_path):
+                    target_dirs.append(full_path)
+        else:
+            print("⚠️ 未找到 trajectories 目录，无需清理。")
+
+    # 执行清理逻辑
+    for t_dir in target_dirs:
+        clean_zombies(t_dir)

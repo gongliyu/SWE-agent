@@ -4,44 +4,47 @@
 # ==========================================
 # 1. 核心配置区
 # ==========================================
-#export ANTHROPIC_API_KEY="sk-ant-xxxxxxxxxxxx"
+source keys.cfg
+
 export LITELLM_DROP_PARAMS="True"
 
-# 检查是否传入了模型名称参数 ($1 代表第一个参数)
 if [ -z "$1" ]; then
     echo "❌ 错误: 请提供模型名称作为参数！"
-    echo "💡 用法: ./run_batch_claude.sh <model-name>"
-    echo "📝 示例: ./run_batch_claude.sh claude-sonnet-4-6"
-    echo "📝 示例: ./run_batch_claude.sh claude-opus-4-6"
+    echo "💡 用法: ./run_batch_claude.sh claude-sonnet-4-6"
     exit 1
 fi
 
-# 切换你想测试的模型 (取消注释你要跑的那一个)
 MODEL_NAME="$1"
-# MODEL_NAME="claude-opus-4-6"
 
 # ==========================================
-# 2. 🌟 动态匹配：根据模型设置 max_input_tokens
+# 2. 🌟 动态匹配：设置 Tokens 与专属 API 参数
 # ==========================================
-if [[ "$MODEL_NAME" == *"opus"* ]]; then
-    # 如果名字里包含 opus，设置为 Opus 的上限（比如 200k）
-    MAX_TOKENS=1000000
-elif [[ "$MODEL_NAME" == *"sonnet"* ]]; then
-    # 如果名字里包含 sonnet，设置为 Sonnet 的上限
-    MAX_TOKENS=1000000
+if [[ "$MODEL_NAME" == *"sonnet"* ]]; then
+    MAX_INPUT_TOKENS=1000000
+    MAX_OUTPUT_TOKENS=128000  # 🚀 为 Sonnet 开启 128k 超大输出
+    # Sonnet 专属：注入 beta header 解锁 128k 限制
+    COMPLETION_KWARGS="{\"thinking\": {\"type\": \"adaptive\"}, \"max_tokens\": $MAX_OUTPUT_TOKENS, \"extra_headers\": {\"anthropic-beta\": \"output-128k-2025-02-19\"}}"
+
+elif [[ "$MODEL_NAME" == *"opus"* ]]; then
+    MAX_INPUT_TOKENS=1000000
+    MAX_OUTPUT_TOKENS=64000   # 🧠 Opus 保持 64k
+    # Opus 正常调用，不需要这个 beta header
+    COMPLETION_KWARGS="{\"thinking\": {\"type\": \"adaptive\"}, \"max_tokens\": $MAX_OUTPUT_TOKENS}"
+
 else
-    # 兜底默认值
-    MAX_TOKENS=128000
+    MAX_INPUT_TOKENS=128000
+    MAX_OUTPUT_TOKENS=8192
+    COMPLETION_KWARGS="{\"max_tokens\": $MAX_OUTPUT_TOKENS}"
 fi
 
-# 自动生成输出目录
 RUN_NAME="eval_${MODEL_NAME//-/_}"
 OUTPUT_DIR="trajectories/${RUN_NAME}"
 
 echo "======================================================"
 echo "🌟 准备进行大规模基准测试"
 echo "🤖 当前评测模型: $MODEL_NAME"
-echo "📏 最大输入 Tokens: $MAX_TOKENS"
+echo "📥 最大输入 Tokens: $MAX_INPUT_TOKENS"
+echo "📤 最大输出 Tokens: $MAX_OUTPUT_TOKENS (包含思考过程)"
 echo "📂 结果输出目录: $OUTPUT_DIR"
 echo "======================================================"
 
@@ -49,40 +52,30 @@ echo "======================================================"
 # 3. 🛡️ 自动清理僵尸目录
 # ==========================================
 echo "🧹 正在检查并清理因为意外中断导致的残缺轨迹..."
-python -c "
-import sys
-import os
-try:
-    from cleanup_zombies import clean_zombies
-    clean_zombies(sys.argv[1])
-except ImportError:
-    print('未找到 cleanup_zombies.py，跳过清理。')
-" "$OUTPUT_DIR"
+python cleanup_zombies.py "$OUTPUT_DIR"
 
 # ==========================================
-# 4. 🚀 核心跑批循环
+# 4. 🚀 核心跑批全量测试
 # ==========================================
-while read -r instance_id; do
-    if [ -z "$instance_id" ]; then continue; fi
+echo "----------------------------------------"
+echo "🚀[$MODEL_NAME] 正在处理全量 SWE-bench_verified..."
+echo "----------------------------------------"
 
-    echo "----------------------------------------"
-    echo "🚀 [$MODEL_NAME] 正在处理: $instance_id"
-    echo "----------------------------------------"
+sweagent run-batch \
+    --config config/default.yaml \
+    --agent.model.name "$MODEL_NAME" \
+    --agent.model.max_input_tokens "$MAX_INPUT_TOKENS" \
+    --agent.model.completion_kwargs "$COMPLETION_KWARGS" \
+    --agent.model.temperature 1.0 \
+    --agent.model.top_p null \
+    --agent.model.per_instance_cost_limit 0.0 \
+    --agent.model.per_instance_call_limit 200 \
+    --num_workers 2 \
+    --random_delay_multiplier 1.5 \
+    --instances.type swe_bench \
+    --instances.subset verified \
+    --instances.split test \
+    --output_dir "$OUTPUT_DIR"
 
-    # 💡 核心修改：将动态变量 $MAX_TOKENS 传入命令
-    sweagent run-batch \
-        --config config/default.yaml \
-        --agent.model.name "$MODEL_NAME" \
-        --agent.model.max_input_tokens "$MAX_TOKENS" \
-        --agent.model.completion_kwargs '{"thinking": {"type": "adaptive"}}' \
-        --agent.model.top_p null \
-        --agent.model.temperature 1.0 \
-        --instances.type swe_bench \
-        --instances.subset lite \
-        --instances.split test \
-        --instances.filter "$instance_id" \
-        --output_dir "$OUTPUT_DIR"
-
-done < mini_lite_instances.txt
-
+echo "🎉 测试用例处理完毕！"
 sweagent merge-preds "trajectories/$RUN_NAME"
